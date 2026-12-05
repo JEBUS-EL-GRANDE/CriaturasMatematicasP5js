@@ -35,7 +35,6 @@
   <body>
     <div id="sketch-root" aria-label="Lienzo del sketch matemático"></div>
 
-    <script src="./vendor/p5.min.js"></script>
     <script>
       (function () {
         const CHANNEL = 'math-art-p5-sandbox';
@@ -63,12 +62,17 @@
 
         const trackedInstances = new Set();
         let activeBlobUrl = null;
+        let activeLibraryUrl = null;
         let activeScriptEl = null;
         let hasStarted = false;
+        let isLibraryLoading = false;
         let isDisposed = false;
 
-        if (typeof window.p5 === 'function') {
+        function trackP5Instances() {
           const BaseP5 = window.p5;
+          if (typeof BaseP5 !== 'function') {
+            throw new Error('No se pudo cargar la librería p5.js en el sandbox.');
+          }
           window.p5 = class TrackedP5 extends BaseP5 {
             constructor(...args) {
               super(...args);
@@ -123,9 +127,61 @@
             activeBlobUrl = null;
           }
 
+          if (activeLibraryUrl) {
+            URL.revokeObjectURL(activeLibraryUrl);
+            activeLibraryUrl = null;
+          }
+
           if (root) {
             root.textContent = '';
           }
+        }
+
+        function loadP5Library(library) {
+          if (isDisposed || isLibraryLoading) return;
+          if (!(library instanceof Blob)) {
+            postToParent({
+              type: 'error',
+              message: 'No se recibió correctamente la librería p5.js para la vista previa.',
+            });
+            return;
+          }
+
+          isLibraryLoading = true;
+          activeLibraryUrl = URL.createObjectURL(library);
+          const script = document.createElement('script');
+          script.src = activeLibraryUrl;
+          script.async = false;
+          script.onload = function () {
+            if (activeLibraryUrl) {
+              URL.revokeObjectURL(activeLibraryUrl);
+              activeLibraryUrl = null;
+            }
+            script.remove();
+            if (activeScriptEl === script) activeScriptEl = null;
+            if (isDisposed) return;
+            try {
+              trackP5Instances();
+              postToParent({ type: 'ready' });
+            } catch (err) {
+              postToParent({ type: 'error', message: formatError(err) });
+            }
+          };
+          script.onerror = function () {
+            if (activeLibraryUrl) {
+              URL.revokeObjectURL(activeLibraryUrl);
+              activeLibraryUrl = null;
+            }
+            script.remove();
+            if (activeScriptEl === script) activeScriptEl = null;
+            if (isDisposed) return;
+            postToParent({
+              type: 'error',
+              message: 'No se pudo cargar la librería p5.js en el sandbox.',
+            });
+          };
+          activeScriptEl = script;
+          document.body.appendChild(script);
         }
 
         function runCode(code) {
@@ -183,6 +239,9 @@
           if (data.channel !== CHANNEL || data.token !== token) return;
 
           switch (data.type) {
+            case 'load-library':
+              loadP5Library(data.library);
+              break;
             case 'run':
               if (typeof data.code === 'string') {
                 runCode(data.code);
@@ -232,9 +291,8 @@
           }
         });
 
-        postToParent({ type: 'ready' });
+        postToParent({ type: 'library-request' });
       })();
     </script>
   </body>
 </html>
-

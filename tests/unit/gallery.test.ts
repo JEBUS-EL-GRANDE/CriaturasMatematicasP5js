@@ -48,6 +48,7 @@ describe('Rutas base de GitHub Pages y miniaturas', () => {
   });
 });
 
+
 describe('Validación de categorías y figuras', () => {
   it('genera slugs limpios en español', () => {
     expect(slugify('Animales matemáticos')).toBe('animales-matematicos');
@@ -98,6 +99,13 @@ describe('Protocolo del sandbox p5.js', () => {
   it('acepta solo mensajes con canal y token válidos', () => {
     const token = createSandboxToken();
     expect(token).toHaveLength(32);
+
+    expect(
+      parseSandboxMessage(
+        { channel: SANDBOX_CHANNEL, token, type: 'library-request' },
+        token,
+      ),
+    ).toEqual({ channel: SANDBOX_CHANNEL, token, type: 'library-request' });
 
     expect(
       parseSandboxMessage({ channel: SANDBOX_CHANNEL, token, type: 'ready' }, token),
@@ -155,4 +163,3 @@ describe('Protocolo del sandbox p5.js', () => {
     }
   });
 });
-

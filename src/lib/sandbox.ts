@@ -1,6 +1,7 @@
 export const SANDBOX_CHANNEL = 'math-art-p5-sandbox';
 
 export type SandboxInboundMessage =
+  | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'library-request' }
   | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'ready' }
   | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'started' }
   | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'paused'; paused: boolean }
@@ -21,6 +22,7 @@ export type SandboxInboundMessage =
     };
 
 export type SandboxOutboundMessage =
+  | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'load-library'; library: Blob }
   | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'run'; code: string }
   | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'pause' }
   | { channel: typeof SANDBOX_CHANNEL; token: string; type: 'resume' }
@@ -43,6 +45,8 @@ export function parseSandboxMessage(
   if (typeof msg.token !== 'string' || msg.token !== expectedToken) return null;
 
   switch (msg.type) {
+    case 'library-request':
+      return { channel: SANDBOX_CHANNEL, token: expectedToken, type: 'library-request' };
     case 'ready':
       return { channel: SANDBOX_CHANNEL, token: expectedToken, type: 'ready' };
     case 'started':
@@ -97,4 +101,3 @@ export function isValidOpaqueSandboxEvent(
   // Un iframe con sandbox="allow-scripts" (sin allow-same-origin) tiene origen opaco "null".
   return event.origin === 'null';
 }
-

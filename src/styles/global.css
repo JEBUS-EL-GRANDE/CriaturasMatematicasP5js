@@ -234,6 +234,10 @@ textarea {
   padding: 1.15rem 0 2.5rem;
 }
 
+.gallery-grid[hidden] {
+  display: none;
+}
+
 @media (min-width: 640px) {
   .gallery-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

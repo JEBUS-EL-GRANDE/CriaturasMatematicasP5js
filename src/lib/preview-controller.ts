@@ -15,6 +15,25 @@ export interface SandboxMountOptions {
   onError?: (message: string) => void;
 }
 
+const p5LibraryCache = new Map<string, Promise<Blob>>();
+
+function fetchP5Library(url: string): Promise<Blob> {
+  const cached = p5LibraryCache.get(url);
+  if (cached) return cached;
+
+  const request = fetch(url).then((response) => {
+    if (!response.ok) {
+      throw new Error(`No se pudo cargar p5.js (HTTP ${response.status}).`);
+    }
+    return response.blob();
+  });
+  p5LibraryCache.set(url, request);
+  void request.catch(() => {
+    if (p5LibraryCache.get(url) === request) p5LibraryCache.delete(url);
+  });
+  return request;
+}
+
 export class SandboxPreviewController {
   private container: HTMLElement;
   private baseUrl: string;
@@ -60,6 +79,26 @@ export class SandboxPreviewController {
       if (!msg) return;
 
       switch (msg.type) {
+        case 'library-request': {
+          const requestToken = this.token;
+          void fetchP5Library(withBase('vendor/p5.min.js', this.baseUrl))
+            .then((library) => {
+              if (this.token !== requestToken) return;
+              this.send({
+                channel: SANDBOX_CHANNEL,
+                token: requestToken,
+                type: 'load-library',
+                library,
+              });
+            })
+            .catch((err: unknown) => {
+              if (this.token !== requestToken) return;
+              this.onError?.(
+                err instanceof Error ? err.message : 'No se pudo cargar la librería p5.js.',
+              );
+            });
+          break;
+        }
         case 'ready':
           this.send({ channel: SANDBOX_CHANNEL, token: this.token, type: 'run', code: this.code });
           break;
@@ -84,6 +123,7 @@ export class SandboxPreviewController {
               resolve({ ok: false, error: msg.error });
             }
           }
+
           break;
       }
     };
@@ -177,4 +217,3 @@ export class SandboxPreviewController {
     this.iframe.contentWindow.postMessage(message, '*');
   }
 }
-
