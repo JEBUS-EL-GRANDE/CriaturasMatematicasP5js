@@ -1,0 +1,35 @@
+rules_version = '2';
+// EJEMPLO OPCIONAL: Solo usar si decides activar el plan Blaze en Firebase
+// para habilitar Cloud Storage for Firebase. El proyecto por defecto usa
+// miniaturas estáticas versionadas en public/thumbnails/ (plan gratuito Spark).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function ownerUid() {
+      return 'REEMPLAZAR_CON_UID_DEL_PROPIETARIO';
+    }
+
+    function isOwner() {
+      return request.auth != null && request.auth.uid == ownerUid();
+    }
+
+    match /thumbnails/published/{allPaths=**} {
+      allow read: if true;
+      allow write: if isOwner()
+        && request.resource != null
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp|svg\\+xml)');
+    }
+
+    match /thumbnails/drafts/{allPaths=**} {
+      allow read, write: if isOwner()
+        && request.resource != null
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp|svg\\+xml)');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
+

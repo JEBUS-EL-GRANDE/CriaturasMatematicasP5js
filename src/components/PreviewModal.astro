@@ -1,0 +1,44 @@
+<div
+  id="preview-modal"
+  class="modal-backdrop"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="preview-modal-title"
+  hidden
+>
+  <div class="modal-dialog">
+    <div class="modal-header">
+      <div>
+        <h2 id="preview-modal-title" style="margin: 0; font-size: 1.08rem;">Vista previa</h2>
+        <span id="preview-modal-category" class="category-badge" style="margin-top: 0.3rem;"></span>
+      </div>
+
+      <div class="modal-controls">
+        <button id="preview-toggle-btn" type="button" class="btn btn-secondary">
+          Pausar
+        </button>
+        <button id="preview-restart-btn" type="button" class="btn btn-secondary">
+          Reiniciar
+        </button>
+        <button id="preview-copy-btn" type="button" class="btn btn-secondary">
+          Copiar código
+        </button>
+        <button id="preview-close-btn" type="button" class="btn btn-primary" aria-label="Cerrar vista previa">
+          Cerrar
+        </button>
+      </div>
+    </div>
+
+    <div id="preview-stage" class="modal-stage"></div>
+
+    <div id="preview-error" class="modal-error" role="alert" hidden></div>
+
+    <div class="modal-footer">
+      <span id="preview-modal-desc"></span>
+      <span>
+        Ejecución aislada (`sandbox="allow-scripts"`, sin acceso a Firebase, sesión ni DOM principal). No detiene bucles infinitos.
+      </span>
+    </div>
+  </div>
+</div>
+

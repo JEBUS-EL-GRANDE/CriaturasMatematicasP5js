@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // IMPORTANTE: Sustituye este valor por el UID real de tu cuenta creada
+    // manualmente en Firebase Console -> Authentication -> Users.
+    // Mientras conserve este marcador de posición, ninguna cuenta podrá escribir.
+    function ownerUid() {
+      return 'REEMPLAZAR_CON_UID_DEL_PROPIETARIO';
+    }
+
+    function isOwner() {
+      return request.auth != null && request.auth.uid == ownerUid();
+    }
+
+    function isValidCategory(data, categoryId) {
+      return data.keys().hasOnly([
+          'id',
+          'name',
+          'slug',
+          'order',
+          'published',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'slug',
+          'order',
+          'published',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == categoryId
+        && data.id.size() >= 1
+        && data.id.size() <= 60
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.slug is string
+        && data.slug.size() >= 1
+        && data.slug.size() <= 60
+        && data.order is int
+        && data.order >= 0
+        && data.order <= 10000
+        && data.published is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFigure(data, figureId) {
+      return data.keys().hasOnly([
+          'id',
+          'name',
+          'categoryId',
+          'description',
+          'code',
+          'thumbnailUrl',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'categoryId',
+          'description',
+          'code',
+          'thumbnailUrl',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == figureId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 100
+        && data.categoryId is string
+        && data.categoryId.size() >= 1
+        && data.categoryId.size() <= 60
+        && existsAfter(/databases/$(database)/documents/categories/$(data.categoryId))
+        && data.description is string
+        && data.description.size() <= 500
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 50000
+        && data.thumbnailUrl is string
+        && data.thumbnailUrl.size() >= 1
+        && data.thumbnailUrl.size() <= 500
+        && !data.thumbnailUrl.lower().matches('^\\s*(data|javascript|vbscript):.*')
+        && data.status in ['published', 'draft']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /categories/{categoryId} {
+      // Lectura pública únicamente para categorías publicadas; el propietario lee todas.
+      allow read: if resource.data.published == true || isOwner();
+
+      allow create: if isOwner() && isValidCategory(request.resource.data, categoryId);
+      allow update: if isOwner()
+        && isValidCategory(request.resource.data, categoryId)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner();
+    }
+
+    match /figures/{figureId} {
+      // Lectura pública únicamente para figuras publicadas; borradores solo para el propietario.
+      allow read: if resource.data.status == 'published' || isOwner();
+
+      allow create: if isOwner() && isValidFigure(request.resource.data, figureId);
+      allow update: if isOwner()
+        && isValidFigure(request.resource.data, figureId)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+

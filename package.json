@@ -1,0 +1,29 @@
+{
+  "name": "galeria-arte-matematico",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Galería pública de arte matemático con Astro, p5.js y Firebase",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "node scripts/sync-p5.mjs && astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "sync:p5": "node scripts/sync-p5.mjs",
+    "generate:thumbnails": "node scripts/generate-thumbnails.mjs",
+    "test:unit": "vitest run tests/unit",
+    "test:rules": "firebase emulators:exec --only auth,firestore \"vitest run tests/rules\"",
+    "test": "vitest run tests/unit"
+  },
+  "dependencies": {
+    "astro": "^6.1.3",
+    "firebase": "^12.11.0",
+    "p5": "^2.4.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "@types/node": "^25.5.0",
+    "firebase-tools": "^15.13.0",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.2"
+  }
+}

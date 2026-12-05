@@ -1,0 +1,1263 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { withBase } from '../lib/paths';
+
+const baseUrl = import.meta.env.BASE_URL;
+const homeHref = withBase('', baseUrl);
+---
+
+<BaseLayout title="Panel del propietario · Galería de Arte Matemático">
+  <header slot="header" class="site-header">
+    <div class="container header-inner">
+      <a href={homeHref} class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M12 3C14.5 7 17 9.5 21 12C17 14.5 14.5 17 12 21C9.5 17 7 14.5 3 12C7 9.5 9.5 7 12 3Z"
+              stroke="#38bdf8"
+              stroke-width="1.8"
+            />
+            <circle cx="12" cy="12" r="3" stroke="#818cf8" stroke-width="1.8" />
+          </svg>
+        </span>
+        <span>Panel del propietario</span>
+      </a>
+
+      <div style="display: flex; align-items: center; gap: 0.65rem;">
+        <a href={homeHref} class="btn btn-secondary">Ver galería pública</a>
+        <button id="admin-logout-btn" type="button" class="btn btn-secondary" hidden>
+          Cerrar sesión
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section class="admin-shell">
+    <div id="admin-config-missing" class="status-banner is-warning" hidden>
+      <div>
+        <strong>Falta la configuración de Firebase en este entorno.</strong>
+        <p style="margin: 0.3rem 0 0; font-size: 0.9rem;">
+          Define las variables <code>PUBLIC_FIREBASE_*</code> y <code>PUBLIC_OWNER_UID</code> en <code>.env</code> o en GitHub Actions. No se permitirá guardar datos simulados sin conexión real.
+        </p>
+      </div>
+    </div>
+
+    <div id="admin-auth-loading" class="status-banner" hidden>
+      <span>Comprobando sesión del propietario...</span>
+    </div>
+
+    <!-- Formulario exclusivo de acceso del propietario -->
+    <section id="admin-login-panel" class="admin-card login-card" aria-labelledby="login-title" hidden>
+      <h1 id="login-title" style="margin-top: 0;">Acceso del propietario</h1>
+      <p class="muted-text">
+        Inicia sesión con tu cuenta creada manualmente en Firebase Authentication. La autorización real se aplica mediante Firebase Security Rules usando tu UID.
+      </p>
+      <form id="admin-login-form" class="form-stack">
+        <div class="field">
+          <label for="login-email">Correo electrónico</label>
+          <input id="login-email" type="email" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="login-password">Contraseña</label>
+          <input id="login-password" type="password" required autocomplete="current-password" />
+        </div>
+        <div id="login-error" class="status-banner is-error" role="alert" hidden></div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary">
+          Iniciar sesión
+        </button>
+      </form>
+    </section>
+
+    <!-- Aviso si la sesión actual no coincide con PUBLIC_OWNER_UID -->
+    <section id="admin-unauthorized-panel" class="admin-card login-card" hidden>
+      <h1 style="margin-top: 0;">Cuenta sin permisos de propietario</h1>
+      <p class="muted-text">
+        Has iniciado sesión con una cuenta cuyo UID (<code id="unauthorized-uid"></code>) no coincide con <code>PUBLIC_OWNER_UID</code>. Las reglas de Firestore bloquearán cualquier lectura de borradores o escritura.
+      </p>
+      <button id="unauthorized-logout-btn" type="button" class="btn btn-danger">
+        Cerrar sesión
+      </button>
+    </section>
+
+    <!-- Panel principal del propietario autenticado -->
+    <div id="admin-workspace" hidden>
+      <div class="status-banner" style="margin-bottom: 1.25rem;">
+        <div>
+          <strong>Sesión activa:</strong> <span id="owner-email-label"></span>
+          <span class="muted-text" style="margin-left: 0.5rem;">UID: <code id="owner-uid-label"></code></span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+          <button id="seed-initial-btn" type="button" class="btn btn-secondary">
+            Cargar categorías y ejemplos iniciales
+          </button>
+        </div>
+      </div>
+
+      <div id="admin-feedback-banner" class="status-banner" role="status" hidden></div>
+
+      <div class="admin-grid">
+        <!-- Columna izquierda: Editor de figura + vista previa en vivo -->
+        <section class="admin-card" aria-labelledby="figure-form-heading">
+          <div class="section-head">
+            <h1 id="figure-form-heading" style="margin: 0; font-size: 1.2rem;">Nueva figura</h1>
+            <button id="figure-reset-btn" type="button" class="btn btn-secondary">
+              Limpiar formulario
+            </button>
+          </div>
+
+          <form id="figure-form" class="form-stack" novalidate>
+            <input id="figure-id" type="hidden" />
+
+            <div class="two-col">
+              <div class="field">
+                <label for="figure-name">Nombre *</label>
+                <input id="figure-name" type="text" maxlength="100" required placeholder="Ej. Mariposa Polar Armónica" />
+              </div>
+
+              <div class="field">
+                <label for="figure-category">Categoría *</label>
+                <select id="figure-category" required></select>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="field">
+                <label for="figure-status">Estado *</label>
+                <select id="figure-status">
+                  <option value="published">Publicada (visible al público)</option>
+                  <option value="draft">Borrador (solo propietario)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="figure-thumbnail">Miniatura estática o URL https:// *</label>
+                <input
+                  id="figure-thumbnail"
+                  type="text"
+                  maxlength="500"
+                  required
+                  placeholder="thumbnails/mariposa-polar.svg"
+                />
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="field-hint">
+                Miniaturas estáticas disponibles en el repositorio (plan gratuito Spark):
+              </span>
+              <div id="thumbnail-presets" class="preset-row">
+                <button type="button" class="chip-mini" data-thumb="thumbnails/mariposa-polar.svg">Mariposa</button>
+                <button type="button" class="chip-mini" data-thumb="thumbnails/pez-koi.svg">Pez Koi</button>
+                <button type="button" class="chip-mini" data-thumb="thumbnails/lissajous.svg">Lissajous</button>
+                <button type="button" class="chip-mini" data-thumb="thumbnails/campo-funciones.svg">Campo</button>
+                <button type="button" class="chip-mini" data-thumb="thumbnails/phyllotaxis.svg">Phyllotaxis</button>
+                <button type="button" class="chip-mini" data-thumb="thumbnails/rosa-maurer.svg">Rosa Maurer</button>
+                <button type="button" class="chip-mini" data-thumb="thumbnails/placeholder.svg">Base</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="figure-description">Descripción opcional (máx. 500 caracteres)</label>
+              <textarea
+                id="figure-description"
+                rows="2"
+                maxlength="500"
+                placeholder="Breve explicación matemática de la fórmula o parámetros..."
+              ></textarea>
+            </div>
+
+            <div class="field">
+              <label for="figure-code">Código completo p5.js *</label>
+              <textarea
+                id="figure-code"
+                rows="12"
+                class="code-editor"
+                required
+                spellcheck="false"
+                placeholder="function setup() {&#10;  createCanvas(windowWidth, windowHeight);&#10;}&#10;&#10;function draw() {&#10;  background(12);&#10;}"
+              ></textarea>
+            </div>
+
+            <div id="figure-form-error" class="status-banner is-error" role="alert" hidden></div>
+
+            <div class="form-actions">
+              <button id="figure-preview-btn" type="button" class="btn btn-secondary">
+                Probar vista previa
+              </button>
+              <button id="figure-save-btn" type="submit" class="btn btn-primary">
+                Guardar figura
+              </button>
+            </div>
+          </form>
+
+          <!-- Sandbox de vista previa en vivo antes de publicar + captura de miniatura -->
+          <div class="admin-preview-box">
+            <div class="section-head" style="margin-bottom: 0.65rem;">
+              <h2 style="margin: 0; font-size: 1rem;">Vista previa aislada antes de publicar</h2>
+              <div style="display: flex; flex-wrap: wrap; gap: 0.45rem;">
+                <button id="admin-preview-toggle" type="button" class="btn btn-secondary" disabled>
+                  Pausar
+                </button>
+                <button id="admin-preview-restart" type="button" class="btn btn-secondary" disabled>
+                  Reiniciar
+                </button>
+                <button id="admin-capture-btn" type="button" class="btn btn-secondary" disabled>
+                  Capturar miniatura del canvas
+                </button>
+                <button id="admin-preview-stop" type="button" class="btn btn-secondary" disabled>
+                  Detener
+                </button>
+              </div>
+            </div>
+
+            <div id="admin-preview-stage" class="admin-stage">
+              <p class="muted-text" style="margin: 0;">
+                Pulsa «Probar vista previa» para ejecutar el sketch en un iframe aislado antes de publicar.
+              </p>
+            </div>
+            <div id="admin-preview-error" class="status-banner is-error" role="alert" hidden></div>
+
+            <div id="capture-result-box" class="capture-box" hidden>
+              <img id="capture-preview-img" alt="Captura del canvas p5.js" />
+              <div class="capture-info">
+                <strong>Miniatura capturada desde el canvas</strong>
+                <p class="muted-text" style="margin: 0.25rem 0 0.6rem;">
+                  Como usas miniaturas estáticas versionadas (plan gratuito Spark, sin Cloud Storage/Blaze), descarga este PNG, guárdalo en <code>public/thumbnails/</code>, indica su ruta (ej. <code>thumbnails/mi-figura.png</code>) y haz un nuevo despliegue.
+                </p>
+                <a id="capture-download-link" class="btn btn-primary" download="miniatura-sketch.png">
+                  Descargar PNG
+                </a>
+              </div>
+            </div>
+            <div id="capture-error-box" class="status-banner is-error" role="alert" hidden></div>
+          </div>
+        </section>
+
+        <!-- Columna derecha: Listado de figuras + gestión de categorías -->
+        <div class="admin-side-col">
+          <section class="admin-card" aria-labelledby="figures-list-heading">
+            <div class="section-head">
+              <h2 id="figures-list-heading" style="margin: 0; font-size: 1.15rem;">
+                Figuras (<span id="figures-count">0</span>)
+              </h2>
+            </div>
+            <div id="admin-figures-list" class="entity-list"></div>
+          </section>
+
+          <section class="admin-card" aria-labelledby="categories-heading">
+            <div class="section-head">
+              <h2 id="categories-heading" style="margin: 0; font-size: 1.15rem;">Categorías</h2>
+            </div>
+
+            <form id="category-create-form" class="inline-form">
+              <label for="new-category-name" class="sr-only">Nombre de nueva categoría</label>
+              <input
+                id="new-category-name"
+                type="text"
+                maxlength="60"
+                required
+                placeholder="Nueva categoría..."
+              />
+              <button type="submit" class="btn btn-primary">Crear</button>
+            </form>
+
+            <div id="admin-categories-list" class="entity-list" style="margin-top: 0.9rem;"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal confirmación eliminar figura -->
+  <div id="confirm-delete-modal" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
+    <div class="modal-dialog" style="max-width: 460px; padding: 1.25rem;">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">Confirmar eliminación</h2>
+      <p id="confirm-delete-text" class="muted-text"></p>
+      <div style="display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1rem;">
+        <button id="confirm-delete-cancel" type="button" class="btn btn-secondary">Cancelar</button>
+        <button id="confirm-delete-accept" type="button" class="btn btn-danger">Eliminar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal reasignación antes de eliminar categoría con figuras -->
+  <div id="reassign-category-modal" class="modal-backdrop" role="dialog" aria-modal="true" hidden>
+    <div class="modal-dialog" style="max-width: 500px; padding: 1.25rem;">
+      <h2 style="margin-top: 0; font-size: 1.1rem;">Reasignar figuras antes de eliminar</h2>
+      <p id="reassign-category-text" class="muted-text"></p>
+      <div class="field" style="margin-top: 0.75rem;">
+        <label for="reassign-target-select">Nueva categoría para las figuras</label>
+        <select id="reassign-target-select"></select>
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.1rem;">
+        <button id="reassign-cancel" type="button" class="btn btn-secondary">Cancelar</button>
+        <button id="reassign-confirm" type="button" class="btn btn-danger">
+          Reasignar y eliminar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <style>
+    .admin-shell {
+      padding: 1.4rem 0 3rem;
+    }
+
+    .admin-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 1.15rem;
+    }
+
+    .login-card {
+      max-width: 460px;
+      margin: 2rem auto;
+    }
+
+    .muted-text {
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+    }
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.25rem;
+    }
+
+    @media (min-width: 1024px) {
+      .admin-grid {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        align-items: start;
+      }
+    }
+
+    .admin-side-col {
+      display: grid;
+      gap: 1.25rem;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      margin-bottom: 0.9rem;
+    }
+
+    .form-stack {
+      display: grid;
+      gap: 0.85rem;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.85rem;
+    }
+
+    @media (min-width: 640px) {
+      .two-col {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .field {
+      display: grid;
+      gap: 0.35rem;
+    }
+
+    .field label {
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .field input,
+    .field select,
+    .field textarea,
+    .inline-form input {
+      width: 100%;
+      background: var(--bg-code);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 0.55rem 0.72rem;
+      color: var(--text-primary);
+    }
+
+    .field-hint {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .chip-mini {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-subtle);
+      border-radius: 999px;
+      padding: 0.22rem 0.65rem;
+      font-size: 0.76rem;
+      cursor: pointer;
+      color: var(--text-secondary);
+    }
+
+    .chip-mini:hover {
+      color: var(--text-primary);
+      border-color: var(--accent);
+    }
+
+    .code-editor {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      line-height: 1.45;
+      tab-size: 2;
+      resize: vertical;
+    }
+
+    .form-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0.65rem;
+    }
+
+    .admin-preview-box {
+      margin-top: 1.25rem;
+      padding-top: 1.15rem;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .admin-stage {
+      aspect-ratio: 16 / 9;
+      width: 100%;
+      background: var(--bg-code);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      padding: 0.5rem;
+      text-align: center;
+    }
+
+    .admin-stage iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+
+    .capture-box {
+      margin-top: 0.85rem;
+      padding: 0.85rem;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      background: var(--bg-code);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.9rem;
+      align-items: center;
+    }
+
+    .capture-box img {
+      width: 180px;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .capture-info {
+      flex: 1 1 220px;
+      font-size: 0.85rem;
+    }
+
+    .inline-form {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .entity-list {
+      display: grid;
+      gap: 0.65rem;
+    }
+
+    .entity-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      padding: 0.72rem 0.85rem;
+      background: var(--bg-code);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+    }
+
+    .entity-main {
+      min-width: 0;
+      flex: 1 1 180px;
+    }
+
+    .entity-title {
+      font-weight: 600;
+      font-size: 0.94rem;
+      overflow-wrap: anywhere;
+    }
+
+    .entity-sub {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 0.25rem;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .status-pill {
+      padding: 0.1rem 0.48rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+
+    .status-pill.is-published {
+      background: var(--success-soft);
+      color: var(--success);
+    }
+
+    .status-pill.is-draft {
+      background: var(--warning-soft);
+      color: var(--warning);
+    }
+
+    .entity-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+
+    .btn-sm {
+      padding: 0.32rem 0.6rem;
+      font-size: 0.78rem;
+    }
+  </style>
+
+  <script>
+    import {
+      createCategory,
+      deleteCategoryWithReassignment,
+      getConfiguredOwnerUid,
+      isFirebaseConfigured,
+      observeAuthState,
+      removeFigure,
+      reorderCategories,
+      saveFigure,
+      seedInitialContent,
+      signInOwner,
+      signOutOwner,
+      subscribeAllCategories,
+      subscribeAllFigures,
+      updateCategory,
+    } from '../lib/firebase';
+    import { SandboxPreviewController } from '../lib/preview-controller';
+    import { showToast } from '../lib/toast';
+    import { slugify, validateFigureInput } from '../lib/validation';
+    import type { Category, Figure, FigureStatus } from '../types/gallery';
+
+    const baseUrl = import.meta.env.BASE_URL;
+
+    const configMissingEl = document.getElementById('admin-config-missing') as HTMLElement;
+    const authLoadingEl = document.getElementById('admin-auth-loading') as HTMLElement;
+    const loginPanel = document.getElementById('admin-login-panel') as HTMLElement;
+    const loginForm = document.getElementById('admin-login-form') as HTMLFormElement;
+    const loginEmail = document.getElementById('login-email') as HTMLInputElement;
+    const loginPassword = document.getElementById('login-password') as HTMLInputElement;
+    const loginError = document.getElementById('login-error') as HTMLElement;
+    const loginSubmitBtn = document.getElementById('login-submit-btn') as HTMLButtonElement;
+
+    const unauthorizedPanel = document.getElementById('admin-unauthorized-panel') as HTMLElement;
+    const unauthorizedUid = document.getElementById('unauthorized-uid') as HTMLElement;
+    const unauthorizedLogoutBtn = document.getElementById('unauthorized-logout-btn') as HTMLButtonElement;
+
+    const workspaceEl = document.getElementById('admin-workspace') as HTMLElement;
+    const logoutBtn = document.getElementById('admin-logout-btn') as HTMLButtonElement;
+    const ownerEmailLabel = document.getElementById('owner-email-label') as HTMLElement;
+    const ownerUidLabel = document.getElementById('owner-uid-label') as HTMLElement;
+    const seedInitialBtn = document.getElementById('seed-initial-btn') as HTMLButtonElement;
+    const feedbackBanner = document.getElementById('admin-feedback-banner') as HTMLElement;
+
+    // Figure form
+    const figureFormHeading = document.getElementById('figure-form-heading') as HTMLElement;
+    const figureForm = document.getElementById('figure-form') as HTMLFormElement;
+    const figureIdInput = document.getElementById('figure-id') as HTMLInputElement;
+    const figureNameInput = document.getElementById('figure-name') as HTMLInputElement;
+    const figureCategorySelect = document.getElementById('figure-category') as HTMLSelectElement;
+    const figureStatusSelect = document.getElementById('figure-status') as HTMLSelectElement;
+    const figureThumbInput = document.getElementById('figure-thumbnail') as HTMLInputElement;
+    const figureDescInput = document.getElementById('figure-description') as HTMLTextAreaElement;
+    const figureCodeInput = document.getElementById('figure-code') as HTMLTextAreaElement;
+    const figureFormError = document.getElementById('figure-form-error') as HTMLElement;
+    const figureSaveBtn = document.getElementById('figure-save-btn') as HTMLButtonElement;
+    const figureResetBtn = document.getElementById('figure-reset-btn') as HTMLButtonElement;
+    const figurePreviewBtn = document.getElementById('figure-preview-btn') as HTMLButtonElement;
+
+    // Preview & capture
+    const previewStage = document.getElementById('admin-preview-stage') as HTMLElement;
+    const previewErrorEl = document.getElementById('admin-preview-error') as HTMLElement;
+    const previewToggleBtn = document.getElementById('admin-preview-toggle') as HTMLButtonElement;
+    const previewRestartBtn = document.getElementById('admin-preview-restart') as HTMLButtonElement;
+    const previewStopBtn = document.getElementById('admin-preview-stop') as HTMLButtonElement;
+    const captureBtn = document.getElementById('admin-capture-btn') as HTMLButtonElement;
+    const captureResultBox = document.getElementById('capture-result-box') as HTMLElement;
+    const capturePreviewImg = document.getElementById('capture-preview-img') as HTMLImageElement;
+    const captureDownloadLink = document.getElementById('capture-download-link') as HTMLAnchorElement;
+    const captureErrorBox = document.getElementById('capture-error-box') as HTMLElement;
+
+    // Lists & categories
+    const figuresCountEl = document.getElementById('figures-count') as HTMLElement;
+    const figuresListEl = document.getElementById('admin-figures-list') as HTMLElement;
+    const categoryCreateForm = document.getElementById('category-create-form') as HTMLFormElement;
+    const newCategoryNameInput = document.getElementById('new-category-name') as HTMLInputElement;
+    const categoriesListEl = document.getElementById('admin-categories-list') as HTMLElement;
+
+    // Modals
+    const confirmDeleteModal = document.getElementById('confirm-delete-modal') as HTMLElement;
+    const confirmDeleteText = document.getElementById('confirm-delete-text') as HTMLElement;
+    const confirmDeleteCancel = document.getElementById('confirm-delete-cancel') as HTMLButtonElement;
+    const confirmDeleteAccept = document.getElementById('confirm-delete-accept') as HTMLButtonElement;
+
+    const reassignModal = document.getElementById('reassign-category-modal') as HTMLElement;
+    const reassignText = document.getElementById('reassign-category-text') as HTMLElement;
+    const reassignSelect = document.getElementById('reassign-target-select') as HTMLSelectElement;
+    const reassignCancel = document.getElementById('reassign-cancel') as HTMLButtonElement;
+    const reassignConfirm = document.getElementById('reassign-confirm') as HTMLButtonElement;
+
+    let categories: Category[] = [];
+    let figures: Figure[] = [];
+    let unsubCats: (() => void) | null = null;
+    let unsubFigs: (() => void) | null = null;
+    let adminSandbox: SandboxPreviewController | null = null;
+    let pendingDeleteFigure: Figure | null = null;
+    let pendingReassignCategory: Category | null = null;
+
+    function showFeedback(message: string, variant: 'success' | 'error' | 'info' = 'info'): void {
+      feedbackBanner.textContent = message;
+      feedbackBanner.className = 'status-banner';
+      if (variant === 'success') feedbackBanner.classList.add('is-success');
+      if (variant === 'error') feedbackBanner.classList.add('is-error');
+      feedbackBanner.hidden = false;
+    }
+
+    function stopAdminPreview(): void {
+      adminSandbox?.destroy();
+      adminSandbox = null;
+      previewStage.textContent = '';
+      const hint = document.createElement('p');
+      hint.className = 'muted-text';
+      hint.style.margin = '0';
+      hint.textContent =
+        'Pulsa «Probar vista previa» para ejecutar el sketch en un iframe aislado antes de publicar.';
+      previewStage.appendChild(hint);
+
+      previewToggleBtn.disabled = true;
+      previewRestartBtn.disabled = true;
+      previewStopBtn.disabled = true;
+      captureBtn.disabled = true;
+      previewToggleBtn.textContent = 'Pausar';
+      previewErrorEl.hidden = true;
+      previewErrorEl.textContent = '';
+    }
+
+    function startAdminPreview(): void {
+      const code = figureCodeInput.value;
+      if (!code.trim()) {
+        figureFormError.textContent = 'Escribe código p5.js antes de ejecutar la vista previa.';
+        figureFormError.hidden = false;
+        return;
+      }
+
+      figureFormError.hidden = true;
+      previewErrorEl.hidden = true;
+      captureErrorBox.hidden = true;
+
+      adminSandbox?.destroy();
+      adminSandbox = new SandboxPreviewController({
+        container: previewStage,
+        baseUrl,
+        code,
+        onStateChange: ({ paused }) => {
+          previewToggleBtn.textContent = paused ? 'Iniciar' : 'Pausar';
+        },
+        onError: (msg) => {
+          previewErrorEl.textContent = `Error en el sketch: ${msg}`;
+          previewErrorEl.hidden = false;
+        },
+      });
+      adminSandbox.mount();
+
+      previewToggleBtn.disabled = false;
+      previewRestartBtn.disabled = false;
+      previewStopBtn.disabled = false;
+      captureBtn.disabled = false;
+    }
+
+    function populateCategorySelect(): void {
+      const previous = figureCategorySelect.value;
+      figureCategorySelect.textContent = '';
+
+      if (categories.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'Crea o carga categorías primero';
+        figureCategorySelect.appendChild(opt);
+        return;
+      }
+
+      categories.forEach((cat) => {
+        const opt = document.createElement('option');
+        opt.value = cat.id;
+        opt.textContent = cat.published ? cat.name : `${cat.name} (oculta)`;
+        figureCategorySelect.appendChild(opt);
+      });
+
+      if (previous && categories.some((c) => c.id === previous)) {
+        figureCategorySelect.value = previous;
+      }
+    }
+
+    function resetFigureForm(): void {
+      figureForm.reset();
+      figureIdInput.value = '';
+      figureStatusSelect.value = 'published';
+      figureFormHeading.textContent = 'Nueva figura';
+      figureSaveBtn.textContent = 'Guardar figura';
+      figureFormError.hidden = true;
+      captureResultBox.hidden = true;
+      captureErrorBox.hidden = true;
+      populateCategorySelect();
+    }
+
+    function loadFigureIntoForm(fig: Figure): void {
+      figureIdInput.value = fig.id;
+      figureNameInput.value = fig.name;
+      figureCategorySelect.value = fig.categoryId;
+      figureStatusSelect.value = fig.status;
+      figureThumbInput.value = fig.thumbnailUrl;
+      figureDescInput.value = fig.description;
+      figureCodeInput.value = fig.code;
+      figureFormHeading.textContent = `Editando: ${fig.name}`;
+      figureSaveBtn.textContent = 'Actualizar figura';
+      figureFormError.hidden = true;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function renderFiguresList(): void {
+      figuresCountEl.textContent = String(figures.length);
+      figuresListEl.textContent = '';
+
+      if (figures.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted-text';
+        empty.textContent = 'No hay figuras guardadas en Firestore todavía.';
+        figuresListEl.appendChild(empty);
+        return;
+      }
+
+      figures.forEach((fig) => {
+        const item = document.createElement('div');
+        item.className = 'entity-item';
+
+        const main = document.createElement('div');
+        main.className = 'entity-main';
+
+        const title = document.createElement('div');
+        title.className = 'entity-title';
+        title.textContent = fig.name;
+
+        const sub = document.createElement('div');
+        sub.className = 'entity-sub';
+
+        const badge = document.createElement('span');
+        badge.className = `status-pill ${fig.status === 'published' ? 'is-published' : 'is-draft'}`;
+        badge.textContent = fig.status === 'published' ? 'Publicada' : 'Borrador';
+
+        const cat = categories.find((c) => c.id === fig.categoryId);
+        const catSpan = document.createElement('span');
+        catSpan.textContent = cat ? cat.name : `Categoría (${fig.categoryId})`;
+
+        sub.append(badge, catSpan);
+        main.append(title, sub);
+
+        const actions = document.createElement('div');
+        actions.className = 'entity-actions';
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-secondary btn-sm';
+        editBtn.textContent = 'Editar';
+        editBtn.addEventListener('click', () => loadFigureIntoForm(fig));
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'btn btn-secondary btn-sm';
+        toggleBtn.textContent = fig.status === 'published' ? 'Pasar a borrador' : 'Publicar';
+        toggleBtn.addEventListener('click', async () => {
+          try {
+            const nextStatus: FigureStatus = fig.status === 'published' ? 'draft' : 'published';
+            await saveFigure({
+              id: fig.id,
+              name: fig.name,
+              categoryId: fig.categoryId,
+              description: fig.description,
+              code: fig.code,
+              thumbnailUrl: fig.thumbnailUrl,
+              status: nextStatus,
+            });
+            showToast(
+              nextStatus === 'published' ? 'Figura publicada.' : 'Figura movida a borradores.',
+              'success',
+            );
+          } catch (err) {
+            showFeedback(
+              err instanceof Error ? err.message : 'No se pudo cambiar el estado.',
+              'error',
+            );
+          }
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger btn-sm';
+        delBtn.textContent = 'Eliminar';
+        delBtn.addEventListener('click', () => {
+          pendingDeleteFigure = fig;
+          confirmDeleteText.textContent = `¿Seguro que quieres eliminar «${fig.name}»? Esta acción eliminará el documento de Firestore.`;
+          confirmDeleteModal.hidden = false;
+          confirmDeleteCancel.focus();
+        });
+
+        actions.append(editBtn, toggleBtn, delBtn);
+        item.append(main, actions);
+        figuresListEl.appendChild(item);
+      });
+    }
+
+    function renderCategoriesList(): void {
+      categoriesListEl.textContent = '';
+
+      if (categories.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'muted-text';
+        empty.textContent = 'Aún no hay categorías. Crea una o carga las categorías iniciales.';
+        categoriesListEl.appendChild(empty);
+        return;
+      }
+
+      categories.forEach((cat, idx) => {
+        const count = figures.filter((f) => f.categoryId === cat.id).length;
+        const item = document.createElement('div');
+        item.className = 'entity-item';
+
+        const main = document.createElement('div');
+        main.className = 'entity-main';
+
+        const title = document.createElement('div');
+        title.className = 'entity-title';
+        title.textContent = cat.name;
+
+        const sub = document.createElement('div');
+        sub.className = 'entity-sub';
+        sub.textContent = `Orden ${cat.order} · ${count} figura(s)`;
+
+        main.append(title, sub);
+
+        const actions = document.createElement('div');
+        actions.className = 'entity-actions';
+
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'btn btn-secondary btn-sm';
+        upBtn.textContent = '↑';
+        upBtn.setAttribute('aria-label', `Subir orden de ${cat.name}`);
+        upBtn.disabled = idx === 0;
+        upBtn.addEventListener('click', async () => {
+          const next = [...categories];
+          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+          try {
+            await reorderCategories(next);
+            showToast('Orden de categorías actualizado.', 'success');
+          } catch (err) {
+            showFeedback(err instanceof Error ? err.message : 'Error al reordenar.', 'error');
+          }
+        });
+
+        const downBtn = document.createElement('button');
+        downBtn.type = 'button';
+        downBtn.className = 'btn btn-secondary btn-sm';
+        downBtn.textContent = '↓';
+        downBtn.setAttribute('aria-label', `Bajar orden de ${cat.name}`);
+        downBtn.disabled = idx === categories.length - 1;
+        downBtn.addEventListener('click', async () => {
+          const next = [...categories];
+          [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+          try {
+            await reorderCategories(next);
+            showToast('Orden de categorías actualizado.', 'success');
+          } catch (err) {
+            showFeedback(err instanceof Error ? err.message : 'Error al reordenar.', 'error');
+          }
+        });
+
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.className = 'btn btn-secondary btn-sm';
+        renameBtn.textContent = 'Renombrar';
+        renameBtn.addEventListener('click', async () => {
+          const nextName = window.prompt('Nuevo nombre para la categoría:', cat.name);
+          if (nextName === null) return;
+          try {
+            await updateCategory(cat.id, {
+              name: nextName,
+              order: cat.order,
+              published: cat.published,
+            });
+            showToast('Categoría renombrada.', 'success');
+          } catch (err) {
+            showFeedback(err instanceof Error ? err.message : 'No se pudo renombrar.', 'error');
+          }
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger btn-sm';
+        delBtn.textContent = 'Eliminar';
+        delBtn.addEventListener('click', async () => {
+          const affected = figures.filter((f) => f.categoryId === cat.id);
+          const others = categories.filter((c) => c.id !== cat.id);
+
+          if (affected.length > 0) {
+            if (others.length === 0) {
+              showFeedback(
+                `No puedes eliminar «${cat.name}» porque contiene ${affected.length} figura(s) y no hay otra categoría destino. Crea otra categoría primero.`,
+                'error',
+              );
+              return;
+            }
+            pendingReassignCategory = cat;
+            reassignText.textContent = `La categoría «${cat.name}» contiene ${affected.length} figura(s) (incluyendo borradores). Debes reasignarlas a otra categoría antes de eliminarla.`;
+            reassignSelect.textContent = '';
+            others.forEach((other) => {
+              const opt = document.createElement('option');
+              opt.value = other.id;
+              opt.textContent = other.name;
+              reassignSelect.appendChild(opt);
+            });
+            reassignModal.hidden = false;
+            reassignSelect.focus();
+            return;
+          }
+
+          try {
+            await deleteCategoryWithReassignment(cat.id, null, figures);
+            showToast(`Categoría «${cat.name}» eliminada.`, 'success');
+          } catch (err) {
+            showFeedback(err instanceof Error ? err.message : 'No se pudo eliminar.', 'error');
+          }
+        });
+
+        actions.append(upBtn, downBtn, renameBtn, delBtn);
+        item.append(main, actions);
+        categoriesListEl.appendChild(item);
+      });
+    }
+
+    function startOwnerSubscriptions(): void {
+      unsubCats?.();
+      unsubFigs?.();
+
+      unsubCats = subscribeAllCategories(
+        (nextCats) => {
+          categories = nextCats;
+          populateCategorySelect();
+          renderCategoriesList();
+          renderFiguresList();
+        },
+        (err) => {
+          showFeedback(
+            `Error al leer categorías (${err.message}). Verifica que tu UID coincida con firestore.rules.`,
+            'error',
+          );
+        },
+      );
+
+      unsubFigs = subscribeAllFigures(
+        (nextFigs) => {
+          figures = nextFigs;
+          renderFiguresList();
+          renderCategoriesList();
+        },
+        (err) => {
+          showFeedback(
+            `Error al leer figuras (${err.message}). Verifica que tu UID coincida con firestore.rules.`,
+            'error',
+          );
+        },
+      );
+    }
+
+    function stopOwnerSubscriptions(): void {
+      unsubCats?.();
+      unsubFigs?.();
+      unsubCats = null;
+      unsubFigs = null;
+      categories = [];
+      figures = [];
+    }
+
+    // Thumbnail preset buttons
+    document.querySelectorAll<HTMLButtonElement>('#thumbnail-presets [data-thumb]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.thumb || '';
+        figureThumbInput.value = val;
+      });
+    });
+
+    figurePreviewBtn.addEventListener('click', startAdminPreview);
+    previewToggleBtn.addEventListener('click', () => adminSandbox?.togglePause());
+    previewRestartBtn.addEventListener('click', () => {
+      previewErrorEl.hidden = true;
+      adminSandbox?.restart();
+    });
+    previewStopBtn.addEventListener('click', stopAdminPreview);
+
+    captureBtn.addEventListener('click', async () => {
+      captureErrorBox.hidden = true;
+      captureResultBox.hidden = true;
+      if (!adminSandbox) {
+        captureErrorBox.textContent = 'Ejecuta primero la vista previa antes de capturar.';
+        captureErrorBox.hidden = false;
+        return;
+      }
+
+      const result = await adminSandbox.captureCanvas();
+      if (!result.ok) {
+        captureErrorBox.textContent = result.error;
+        captureErrorBox.hidden = false;
+        return;
+      }
+
+      capturePreviewImg.src = result.dataUrl;
+      const fileSlug = slugify(figureNameInput.value || 'figura-matematica') || 'figura-matematica';
+      captureDownloadLink.href = result.dataUrl;
+      captureDownloadLink.download = `${fileSlug}.png`;
+      captureResultBox.hidden = false;
+      showToast('Miniatura capturada desde el canvas.', 'success');
+    });
+
+    figureResetBtn.addEventListener('click', resetFigureForm);
+
+    figureForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      figureFormError.hidden = true;
+
+      const input = {
+        id: figureIdInput.value || undefined,
+        name: figureNameInput.value,
+        categoryId: figureCategorySelect.value,
+        description: figureDescInput.value,
+        code: figureCodeInput.value,
+        thumbnailUrl: figureThumbInput.value,
+        status: (figureStatusSelect.value === 'draft' ? 'draft' : 'published') as FigureStatus,
+      };
+
+      const validation = validateFigureInput(input);
+      if (!validation.valid) {
+        figureFormError.textContent = Object.values(validation.errors).join(' ');
+        figureFormError.hidden = false;
+        return;
+      }
+
+      figureSaveBtn.disabled = true;
+      const originalLabel = figureSaveBtn.textContent;
+      figureSaveBtn.textContent = 'Guardando...';
+
+      try {
+        await saveFigure(input);
+        showToast(
+          input.id ? 'Figura actualizada en Firestore.' : 'Figura guardada en Firestore.',
+          'success',
+        );
+        resetFigureForm();
+      } catch (err) {
+        figureFormError.textContent =
+          err instanceof Error
+            ? `No se pudo guardar en Firestore: ${err.message}`
+            : 'Error desconocido al guardar.';
+        figureFormError.hidden = false;
+      } finally {
+        figureSaveBtn.disabled = false;
+        figureSaveBtn.textContent = originalLabel;
+      }
+    });
+
+    categoryCreateForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = newCategoryNameInput.value.trim();
+      if (!name) return;
+
+      try {
+        const nextOrder =
+          categories.length > 0 ? Math.max(...categories.map((c) => c.order)) + 1 : 1;
+        await createCategory({ name, order: nextOrder, published: true });
+        newCategoryNameInput.value = '';
+        showToast(`Categoría «${name}» creada.`, 'success');
+      } catch (err) {
+        showFeedback(err instanceof Error ? err.message : 'No se pudo crear la categoría.', 'error');
+      }
+    });
+
+    seedInitialBtn.addEventListener('click', async () => {
+      seedInitialBtn.disabled = true;
+      try {
+        const res = await seedInitialContent();
+        showFeedback(
+          `Importación completada: ${res.categoriesAdded} categoría(s) y ${res.figuresAdded} figura(s) nuevas añadidas a Firestore.`,
+          'success',
+        );
+      } catch (err) {
+        showFeedback(
+          err instanceof Error ? `No se pudo importar: ${err.message}` : 'Error al importar.',
+          'error',
+        );
+      } finally {
+        seedInitialBtn.disabled = false;
+      }
+    });
+
+    confirmDeleteCancel.addEventListener('click', () => {
+      pendingDeleteFigure = null;
+      confirmDeleteModal.hidden = true;
+    });
+
+    confirmDeleteAccept.addEventListener('click', async () => {
+      if (!pendingDeleteFigure) return;
+      const target = pendingDeleteFigure;
+      confirmDeleteAccept.disabled = true;
+      try {
+        await removeFigure(target.id);
+        if (figureIdInput.value === target.id) {
+          resetFigureForm();
+        }
+        showToast(`Figura «${target.name}» eliminada.`, 'success');
+      } catch (err) {
+        showFeedback(err instanceof Error ? err.message : 'Error al eliminar figura.', 'error');
+      } finally {
+        confirmDeleteAccept.disabled = false;
+        pendingDeleteFigure = null;
+        confirmDeleteModal.hidden = true;
+      }
+    });
+
+    reassignCancel.addEventListener('click', () => {
+      pendingReassignCategory = null;
+      reassignModal.hidden = true;
+    });
+
+    reassignConfirm.addEventListener('click', async () => {
+      if (!pendingReassignCategory) return;
+      const targetCatId = reassignSelect.value;
+      const cat = pendingReassignCategory;
+      reassignConfirm.disabled = true;
+      try {
+        const moved = await deleteCategoryWithReassignment(cat.id, targetCatId, figures);
+        showToast(
+          `Se reasignaron ${moved} figura(s) y se eliminó la categoría «${cat.name}».`,
+          'success',
+        );
+      } catch (err) {
+        showFeedback(err instanceof Error ? err.message : 'Error al reasignar.', 'error');
+      } finally {
+        reassignConfirm.disabled = false;
+        pendingReassignCategory = null;
+        reassignModal.hidden = true;
+      }
+    });
+
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      loginError.hidden = true;
+      loginSubmitBtn.disabled = true;
+      loginSubmitBtn.textContent = 'Accediendo...';
+
+      try {
+        await signInOwner(loginEmail.value, loginPassword.value);
+        loginPassword.value = '';
+      } catch (err) {
+        loginError.textContent =
+          err instanceof Error ? err.message : 'Credenciales inválidas o error de conexión.';
+        loginError.hidden = false;
+      } finally {
+        loginSubmitBtn.disabled = false;
+        loginSubmitBtn.textContent = 'Iniciar sesión';
+      }
+    });
+
+    async function handleLogout(): Promise<void> {
+      stopAdminPreview();
+      stopOwnerSubscriptions();
+      await signOutOwner();
+    }
+
+    logoutBtn.addEventListener('click', handleLogout);
+    unauthorizedLogoutBtn.addEventListener('click', handleLogout);
+
+    // Bootstrap auth state
+    if (!isFirebaseConfigured()) {
+      configMissingEl.hidden = false;
+    } else {
+      authLoadingEl.hidden = false;
+      observeAuthState((user) => {
+        authLoadingEl.hidden = true;
+        const expectedUid = getConfiguredOwnerUid();
+
+        if (!user) {
+          stopAdminPreview();
+          stopOwnerSubscriptions();
+          workspaceEl.hidden = true;
+          unauthorizedPanel.hidden = true;
+          logoutBtn.hidden = true;
+          loginPanel.hidden = false;
+          return;
+        }
+
+        if (expectedUid && user.uid !== expectedUid) {
+          stopAdminPreview();
+          stopOwnerSubscriptions();
+          workspaceEl.hidden = true;
+          loginPanel.hidden = true;
+          logoutBtn.hidden = false;
+          unauthorizedUid.textContent = user.uid;
+          unauthorizedPanel.hidden = false;
+          return;
+        }
+
+        loginPanel.hidden = true;
+        unauthorizedPanel.hidden = true;
+        logoutBtn.hidden = false;
+        ownerEmailLabel.textContent = user.email || 'Propietario';
+        ownerUidLabel.textContent = user.uid;
+        workspaceEl.hidden = false;
+        startOwnerSubscriptions();
+      });
+    }
+  </script>
+</BaseLayout>
+

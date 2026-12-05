@@ -1,0 +1,569 @@
+---
+import PreviewModal from '../components/PreviewModal.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { withBase } from '../lib/paths';
+
+const baseUrl = import.meta.env.BASE_URL;
+const homeHref = withBase('', baseUrl);
+---
+
+<BaseLayout title="Galería de Arte Matemático · p5.js">
+  <header slot="header" class="site-header">
+    <div class="container header-inner">
+      <a href={homeHref} class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M12 3C14.5 7 17 9.5 21 12C17 14.5 14.5 17 12 21C9.5 17 7 14.5 3 12C7 9.5 9.5 7 12 3Z"
+              stroke="#38bdf8"
+              stroke-width="1.8"
+            />
+            <circle cx="12" cy="12" r="3" stroke="#818cf8" stroke-width="1.8" />
+          </svg>
+        </span>
+        <span>Arte Matemático</span>
+      </a>
+
+      <div class="search-box">
+        <label for="gallery-search" class="sr-only">Buscar figuras matemáticas por nombre</label>
+        <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
+          <path d="M20 20L16.65 16.65" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <input
+          id="gallery-search"
+          type="search"
+          class="search-input"
+          placeholder="Buscar figura por nombre..."
+          autocomplete="off"
+        />
+        <button
+          id="gallery-search-clear"
+          type="button"
+          class="search-clear"
+          aria-label="Limpiar búsqueda"
+          hidden
+        >
+          ×
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section aria-labelledby="gallery-heading">
+    <h1 id="gallery-heading" class="sr-only">Colección pública de figuras matemáticas</h1>
+
+    <div id="config-warning-banner" class="status-banner is-warning" hidden>
+      <div>
+        <strong>Firebase no está configurado en este entorno.</strong>
+        <div style="font-size: 0.9rem; margin-top: 0.2rem;">
+          Los datos persistidos en Firestore aún no están disponibles. Puedes revisar los ejemplos locales de demostración (no guardados en la nube).
+        </div>
+      </div>
+      <button id="toggle-demo-btn" type="button" class="btn btn-secondary">
+        Ver ejemplos locales
+      </button>
+    </div>
+
+    <div id="demo-mode-banner" class="status-banner" hidden>
+      <div>
+        <strong>Modo de demostración local activo</strong>
+        <span style="color: var(--text-secondary); margin-left: 0.45rem;">
+          Mostrando ejemplos locales incluidos en el código; no representan datos persistidos en Firestore.
+        </span>
+      </div>
+    </div>
+
+    <div id="connection-error-banner" class="status-banner is-error" role="alert" hidden>
+      <div>
+        <strong>No se pudo conectar con la galería en tiempo real.</strong>
+        <div id="connection-error-detail" style="font-size: 0.88rem; margin-top: 0.2rem;"></div>
+      </div>
+      <button id="retry-connection-btn" type="button" class="btn btn-secondary">
+        Reintentar
+      </button>
+    </div>
+
+    <nav aria-label="Filtrar por categoría">
+      <div id="category-filter-bar" class="filter-bar">
+        <button type="button" class="filter-chip is-active" data-category="all">
+          Todos
+        </button>
+      </div>
+    </nav>
+
+    <div id="gallery-loading" class="gallery-grid" aria-busy="true" aria-label="Cargando figuras">
+      {Array.from({ length: 6 }).map(() => (
+        <article class="skeleton-card" aria-hidden="true">
+          <div class="skeleton-box" style="aspect-ratio: 16 / 9;"></div>
+          <div style="padding: 1rem; display: grid; gap: 0.6rem;">
+            <div class="skeleton-box" style="height: 20px; width: 68%; border-radius: 6px;"></div>
+            <div class="skeleton-box" style="height: 18px; width: 38%; border-radius: 999px;"></div>
+            <div class="skeleton-box" style="height: 92px; width: 100%; border-radius: 8px;"></div>
+          </div>
+        </article>
+      ))}
+    </div>
+
+    <div id="gallery-empty" class="empty-state" hidden>
+      <h2>Aún no hay figuras publicadas</h2>
+      <p>
+        Cuando publiques figuras desde el panel del propietario aparecerán aquí en tiempo real.
+      </p>
+    </div>
+
+    <div id="gallery-no-results" class="empty-state" hidden>
+      <h2>Sin coincidencias</h2>
+      <p>No encontramos figuras que coincidan con tu búsqueda o categoría seleccionada.</p>
+      <button id="reset-filters-btn" type="button" class="btn btn-secondary">
+        Mostrar todas las figuras
+      </button>
+    </div>
+
+    <div id="gallery-grid" class="gallery-grid" hidden></div>
+  </section>
+
+  <PreviewModal />
+
+  <script>
+    import { INITIAL_CATEGORIES, INITIAL_FIGURES } from '../data/seed-examples';
+    import { copyCodeToClipboard } from '../lib/clipboard';
+    import {
+      isFirebaseConfigured,
+      subscribePublishedCategories,
+      subscribePublishedFigures,
+    } from '../lib/firebase';
+    import { resolveThumbnailUrl, withBase } from '../lib/paths';
+    import { SandboxPreviewController } from '../lib/preview-controller';
+    import { showToast } from '../lib/toast';
+    import type { Category, Figure } from '../types/gallery';
+
+    const baseUrl = import.meta.env.BASE_URL;
+
+    const searchInput = document.getElementById('gallery-search') as HTMLInputElement;
+    const searchClearBtn = document.getElementById('gallery-search-clear') as HTMLButtonElement;
+    const filterBar = document.getElementById('category-filter-bar') as HTMLElement;
+    const loadingGrid = document.getElementById('gallery-loading') as HTMLElement;
+    const emptyState = document.getElementById('gallery-empty') as HTMLElement;
+    const noResultsState = document.getElementById('gallery-no-results') as HTMLElement;
+    const resetFiltersBtn = document.getElementById('reset-filters-btn') as HTMLButtonElement;
+    const galleryGrid = document.getElementById('gallery-grid') as HTMLElement;
+    const configBanner = document.getElementById('config-warning-banner') as HTMLElement;
+    const demoBanner = document.getElementById('demo-mode-banner') as HTMLElement;
+    const toggleDemoBtn = document.getElementById('toggle-demo-btn') as HTMLButtonElement;
+    const errorBanner = document.getElementById('connection-error-banner') as HTMLElement;
+    const errorDetail = document.getElementById('connection-error-detail') as HTMLElement;
+    const retryBtn = document.getElementById('retry-connection-btn') as HTMLButtonElement;
+
+    // Modal elements
+    const previewModal = document.getElementById('preview-modal') as HTMLElement;
+    const previewTitle = document.getElementById('preview-modal-title') as HTMLElement;
+    const previewCategory = document.getElementById('preview-modal-category') as HTMLElement;
+    const previewDesc = document.getElementById('preview-modal-desc') as HTMLElement;
+    const previewStage = document.getElementById('preview-stage') as HTMLElement;
+    const previewError = document.getElementById('preview-error') as HTMLElement;
+    const previewToggleBtn = document.getElementById('preview-toggle-btn') as HTMLButtonElement;
+    const previewRestartBtn = document.getElementById('preview-restart-btn') as HTMLButtonElement;
+    const previewCopyBtn = document.getElementById('preview-copy-btn') as HTMLButtonElement;
+    const previewCloseBtn = document.getElementById('preview-close-btn') as HTMLButtonElement;
+
+    let categories: Category[] = [];
+    let figures: Figure[] = [];
+    let selectedCategoryId = 'all';
+    let searchTerm = '';
+    let isLoading = true;
+    let hasConnectionError = false;
+    let demoModeActive = false;
+    let unsubCats: (() => void) | null = null;
+    let unsubFigs: (() => void) | null = null;
+
+    let activePreviewFigure: Figure | null = null;
+    let activeSandbox: SandboxPreviewController | null = null;
+    let lastFocusElement: HTMLElement | null = null;
+
+    function getCategoryName(categoryId: string): string {
+      const found = categories.find((c) => c.id === categoryId);
+      return found ? found.name : 'Sin categoría';
+    }
+
+    function createCopySvg(): SVGSVGElement {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '14');
+      svg.setAttribute('height', '14');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('aria-hidden', 'true');
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('x', '9');
+      rect.setAttribute('y', '9');
+      rect.setAttribute('width', '13');
+      rect.setAttribute('height', '13');
+      rect.setAttribute('rx', '2');
+      rect.setAttribute('stroke', 'currentColor');
+      rect.setAttribute('stroke-width', '2');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M5 15H4C2.895 15 2 14.105 2 13V4C2 2.895 2.895 2 4 2H13C14.105 2 15 2.895 15 4V5');
+      path.setAttribute('stroke', 'currentColor');
+      path.setAttribute('stroke-width', '2');
+      svg.append(rect, path);
+      return svg;
+    }
+
+    function renderCategoryChips(): void {
+      filterBar.textContent = '';
+
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.className = `filter-chip${selectedCategoryId === 'all' ? ' is-active' : ''}`;
+      allBtn.textContent = 'Todos';
+      allBtn.setAttribute('aria-pressed', String(selectedCategoryId === 'all'));
+      allBtn.addEventListener('click', () => {
+        selectedCategoryId = 'all';
+        renderCategoryChips();
+        renderGallery();
+      });
+      filterBar.appendChild(allBtn);
+
+      categories.forEach((cat) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isActive = selectedCategoryId === cat.id;
+        btn.className = `filter-chip${isActive ? ' is-active' : ''}`;
+        btn.textContent = cat.name;
+        btn.setAttribute('aria-pressed', String(isActive));
+        btn.addEventListener('click', () => {
+          selectedCategoryId = cat.id;
+          renderCategoryChips();
+          renderGallery();
+        });
+        filterBar.appendChild(btn);
+      });
+    }
+
+    function openPreview(fig: Figure, triggerEl: HTMLElement): void {
+      lastFocusElement = triggerEl;
+      activePreviewFigure = fig;
+      previewTitle.textContent = fig.name;
+      previewCategory.textContent = getCategoryName(fig.categoryId);
+      previewDesc.textContent = fig.description || '';
+      previewError.hidden = true;
+      previewError.textContent = '';
+      previewToggleBtn.textContent = 'Pausar';
+      previewModal.hidden = false;
+      document.body.style.overflow = 'hidden';
+
+      activeSandbox?.destroy();
+      activeSandbox = new SandboxPreviewController({
+        container: previewStage,
+        baseUrl,
+        code: fig.code,
+        onStateChange: ({ paused }) => {
+          previewToggleBtn.textContent = paused ? 'Iniciar' : 'Pausar';
+        },
+        onError: (msg) => {
+          previewError.textContent = `Error en el sketch: ${msg}`;
+          previewError.hidden = false;
+        },
+      });
+      activeSandbox.mount();
+      previewCloseBtn.focus();
+    }
+
+    function closePreview(): void {
+      activeSandbox?.destroy();
+      activeSandbox = null;
+      activePreviewFigure = null;
+      previewModal.hidden = true;
+      previewError.hidden = true;
+      previewError.textContent = '';
+      document.body.style.overflow = '';
+      if (lastFocusElement && document.contains(lastFocusElement)) {
+        lastFocusElement.focus();
+      }
+      lastFocusElement = null;
+    }
+
+    function renderGallery(): void {
+      loadingGrid.hidden = !isLoading;
+
+      if (isLoading) {
+        galleryGrid.hidden = true;
+        emptyState.hidden = true;
+        noResultsState.hidden = true;
+        return;
+      }
+
+      if (hasConnectionError && !demoModeActive) {
+        galleryGrid.hidden = true;
+        emptyState.hidden = true;
+        noResultsState.hidden = true;
+        return;
+      }
+
+      if (!isFirebaseConfigured() && !demoModeActive) {
+        galleryGrid.hidden = true;
+        emptyState.hidden = true;
+        noResultsState.hidden = true;
+        return;
+      }
+
+      if (figures.length === 0) {
+        galleryGrid.hidden = true;
+        noResultsState.hidden = true;
+        emptyState.hidden = false;
+        return;
+      }
+
+      emptyState.hidden = true;
+
+      const normalizedQuery = searchTerm.trim().toLowerCase();
+      const filtered = figures.filter((fig) => {
+        const matchesCat = selectedCategoryId === 'all' || fig.categoryId === selectedCategoryId;
+        const matchesName =
+          !normalizedQuery || fig.name.toLowerCase().includes(normalizedQuery);
+        return matchesCat && matchesName;
+      });
+
+      if (filtered.length === 0) {
+        galleryGrid.hidden = true;
+        noResultsState.hidden = false;
+        return;
+      }
+
+      noResultsState.hidden = true;
+      galleryGrid.hidden = false;
+      galleryGrid.textContent = '';
+
+      const placeholderUrl = withBase('thumbnails/placeholder.svg', baseUrl);
+
+      filtered.forEach((fig) => {
+        const card = document.createElement('article');
+        card.className = 'figure-card';
+
+        const thumbBtn = document.createElement('button');
+        thumbBtn.type = 'button';
+        thumbBtn.className = 'thumb-trigger';
+        thumbBtn.setAttribute('aria-label', `Ejecutar vista previa animada de ${fig.name}`);
+        thumbBtn.addEventListener('click', () => openPreview(fig, thumbBtn));
+
+        const img = document.createElement('img');
+        img.className = 'thumb-img';
+        img.src = resolveThumbnailUrl(fig.thumbnailUrl, baseUrl);
+        img.alt = `Miniatura de ${fig.name}`;
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          if (img.src !== placeholderUrl) {
+            img.src = placeholderUrl;
+          }
+        });
+
+        const overlay = document.createElement('div');
+        overlay.className = 'thumb-overlay';
+        const pill = document.createElement('span');
+        pill.className = 'play-pill';
+        pill.textContent = '▶ Vista previa';
+        overlay.appendChild(pill);
+        thumbBtn.append(img, overlay);
+
+        const body = document.createElement('div');
+        body.className = 'card-body';
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'card-meta-row';
+
+        const title = document.createElement('h2');
+        title.className = 'card-title';
+        title.textContent = fig.name;
+
+        const catBadge = document.createElement('span');
+        catBadge.className = 'category-badge';
+        catBadge.textContent = getCategoryName(fig.categoryId);
+
+        metaRow.append(title, catBadge);
+
+        const codeHeader = document.createElement('div');
+        codeHeader.className = 'card-actions-bar';
+
+        const codeLabel = document.createElement('span');
+        codeLabel.className = 'code-label';
+        codeLabel.textContent = 'p5.js';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'icon-btn';
+        copyBtn.setAttribute('aria-label', `Copiar código completo de ${fig.name}`);
+        const copyText = document.createElement('span');
+        copyText.textContent = 'Copiar';
+        copyBtn.append(createCopySvg(), copyText);
+
+        copyBtn.addEventListener('click', async () => {
+          const result = await copyCodeToClipboard(fig.code);
+          if (result.ok) {
+            copyBtn.classList.add('is-copied');
+            copyText.textContent = 'Copiado';
+            showToast(result.message, 'success');
+            window.setTimeout(() => {
+              copyBtn.classList.remove('is-copied');
+              copyText.textContent = 'Copiar';
+            }, 1800);
+          } else {
+            showToast(result.message, 'error');
+          }
+        });
+
+        codeHeader.append(codeLabel, copyBtn);
+
+        const pre = document.createElement('pre');
+        pre.className = 'code-window';
+        const codeEl = document.createElement('code');
+        codeEl.textContent = fig.code;
+        pre.appendChild(codeEl);
+
+        const footer = document.createElement('div');
+        footer.className = 'card-footer-actions';
+        const previewBtn = document.createElement('button');
+        previewBtn.type = 'button';
+        previewBtn.className = 'btn btn-secondary';
+        previewBtn.textContent = 'Ejecutar sketch';
+        previewBtn.addEventListener('click', () => openPreview(fig, previewBtn));
+        footer.appendChild(previewBtn);
+
+        body.append(metaRow, codeHeader, pre, footer);
+        card.append(thumbBtn, body);
+        galleryGrid.appendChild(card);
+      });
+    }
+
+    function startFirebaseSubscriptions(): void {
+      unsubCats?.();
+      unsubFigs?.();
+
+      if (!isFirebaseConfigured()) {
+        isLoading = false;
+        configBanner.hidden = false;
+        renderCategoryChips();
+        renderGallery();
+        return;
+      }
+
+      configBanner.hidden = true;
+      errorBanner.hidden = true;
+      hasConnectionError = false;
+      isLoading = true;
+      renderGallery();
+
+      let catsLoaded = false;
+      let figsLoaded = false;
+
+      const finishIfReady = () => {
+        if (catsLoaded && figsLoaded) {
+          isLoading = false;
+          renderCategoryChips();
+          renderGallery();
+        }
+      };
+
+      const handleError = (err: Error) => {
+        isLoading = false;
+        hasConnectionError = true;
+        errorDetail.textContent = err.message || 'Verifica tu conexión y las reglas de Firestore.';
+        errorBanner.hidden = false;
+        renderGallery();
+      };
+
+      unsubCats = subscribePublishedCategories((nextCats) => {
+        categories = nextCats;
+        if (selectedCategoryId !== 'all' && !categories.some((c) => c.id === selectedCategoryId)) {
+          selectedCategoryId = 'all';
+        }
+        catsLoaded = true;
+        finishIfReady();
+      }, handleError);
+
+      unsubFigs = subscribePublishedFigures((nextFigs) => {
+        figures = nextFigs;
+        figsLoaded = true;
+        finishIfReady();
+      }, handleError);
+    }
+
+    // Event listeners
+    searchInput.addEventListener('input', () => {
+      searchTerm = searchInput.value;
+      searchClearBtn.hidden = searchTerm.length === 0;
+      renderGallery();
+    });
+
+    searchClearBtn.addEventListener('click', () => {
+      searchTerm = '';
+      searchInput.value = '';
+      searchClearBtn.hidden = true;
+      searchInput.focus();
+      renderGallery();
+    });
+
+    resetFiltersBtn.addEventListener('click', () => {
+      searchTerm = '';
+      searchInput.value = '';
+      searchClearBtn.hidden = true;
+      selectedCategoryId = 'all';
+      renderCategoryChips();
+      renderGallery();
+    });
+
+    toggleDemoBtn.addEventListener('click', () => {
+      demoModeActive = !demoModeActive;
+      if (demoModeActive) {
+        categories = INITIAL_CATEGORIES.map((c) => ({ ...c }));
+        figures = INITIAL_FIGURES.map((f) => ({ ...f }));
+        demoBanner.hidden = false;
+        toggleDemoBtn.textContent = 'Ocultar ejemplos locales';
+      } else {
+        categories = [];
+        figures = [];
+        demoBanner.hidden = true;
+        toggleDemoBtn.textContent = 'Ver ejemplos locales';
+      }
+      selectedCategoryId = 'all';
+      renderCategoryChips();
+      renderGallery();
+    });
+
+    retryBtn.addEventListener('click', () => {
+      startFirebaseSubscriptions();
+    });
+
+    previewToggleBtn.addEventListener('click', () => {
+      activeSandbox?.togglePause();
+    });
+
+    previewRestartBtn.addEventListener('click', () => {
+      previewError.hidden = true;
+      previewError.textContent = '';
+      activeSandbox?.restart();
+    });
+
+    previewCopyBtn.addEventListener('click', async () => {
+      if (!activePreviewFigure) return;
+      const result = await copyCodeToClipboard(activePreviewFigure.code);
+      showToast(result.message, result.ok ? 'success' : 'error');
+    });
+
+    previewCloseBtn.addEventListener('click', closePreview);
+
+    previewModal.addEventListener('click', (event) => {
+      if (event.target === previewModal) {
+        closePreview();
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !previewModal.hidden) {
+        closePreview();
+      }
+    });
+
+    startFirebaseSubscriptions();
+  </script>
+</BaseLayout>
+

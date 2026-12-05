@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sandbox p5.js</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0b0d12;
+        color: #e5e7eb;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+
+      #sketch-root {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      #sketch-root canvas {
+        display: block;
+        max-width: 100%;
+        max-height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="sketch-root" aria-label="Lienzo del sketch matemático"></div>
+
+    <script src="./vendor/p5.min.js"></script>
+    <script>
+      (function () {
+        const CHANNEL = 'math-art-p5-sandbox';
+        const root = document.getElementById('sketch-root');
+
+        // Defensa en profundidad adicional al atributo sandbox="allow-scripts"
+        try {
+          window.open = function () {
+            return null;
+          };
+          window.alert = function () {};
+          window.confirm = function () {
+            return false;
+          };
+          window.prompt = function () {
+            return null;
+          };
+        } catch (_) {}
+
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+        const token = hashParams.get('token') || '';
+        const rawParentOrigin = hashParams.get('parentOrigin') || '';
+        const hasValidParentOrigin = /^https?:\/\/[^/\s]+$/i.test(rawParentOrigin);
+        const targetOrigin = hasValidParentOrigin ? rawParentOrigin : '*';
+
+        const trackedInstances = new Set();
+        let activeBlobUrl = null;
+        let activeScriptEl = null;
+        let hasStarted = false;
+        let isDisposed = false;
+
+        if (typeof window.p5 === 'function') {
+          const BaseP5 = window.p5;
+          window.p5 = class TrackedP5 extends BaseP5 {
+            constructor(...args) {
+              super(...args);
+              trackedInstances.add(this);
+            }
+          };
+        }
+
+        function postToParent(payload) {
+          if (!token || !window.parent || window.parent === window) return;
+          window.parent.postMessage(
+            Object.assign({ channel: CHANNEL, token: token }, payload),
+            targetOrigin,
+          );
+        }
+
+        function formatError(err) {
+          if (!err) return 'Error desconocido al ejecutar el sketch.';
+          if (typeof err === 'string') return err;
+          if (err instanceof Error) return err.message || err.name;
+          if (err.message) return String(err.message);
+          return String(err);
+        }
+
+        window.addEventListener('error', function (event) {
+          if (isDisposed) return;
+          const details = event.error ? formatError(event.error) : event.message || 'Error de ejecución.';
+          postToParent({ type: 'error', message: details });
+        });
+
+        window.addEventListener('unhandledrejection', function (event) {
+          if (isDisposed) return;
+          postToParent({ type: 'error', message: formatError(event.reason) });
+        });
+
+        function cleanupSketch() {
+          trackedInstances.forEach(function (inst) {
+            try {
+              if (typeof inst.noLoop === 'function') inst.noLoop();
+              if (typeof inst.remove === 'function') inst.remove();
+            } catch (_) {}
+          });
+          trackedInstances.clear();
+
+          if (activeScriptEl && activeScriptEl.parentNode) {
+            activeScriptEl.parentNode.removeChild(activeScriptEl);
+          }
+          activeScriptEl = null;
+
+          if (activeBlobUrl) {
+            URL.revokeObjectURL(activeBlobUrl);
+            activeBlobUrl = null;
+          }
+
+          if (root) {
+            root.textContent = '';
+          }
+        }
+
+        function runCode(code) {
+          if (isDisposed || hasStarted) return;
+          if (typeof window.p5 !== 'function') {
+            postToParent({ type: 'error', message: 'No se pudo cargar la librería p5.js en el sandbox.' });
+            return;
+          }
+
+          hasStarted = true;
+          try {
+            const blob = new Blob([code], { type: 'text/javascript;charset=utf-8' });
+            activeBlobUrl = URL.createObjectURL(blob);
+
+            const script = document.createElement('script');
+            script.src = activeBlobUrl;
+            script.async = false;
+
+            script.onload = function () {
+              if (isDisposed) return;
+              try {
+                if (
+                  trackedInstances.size === 0 &&
+                  (typeof window.setup === 'function' || typeof window.draw === 'function')
+                ) {
+                  new window.p5(undefined, root);
+                }
+                postToParent({ type: 'started' });
+              } catch (err) {
+                postToParent({ type: 'error', message: formatError(err) });
+              }
+            };
+
+            script.onerror = function () {
+              if (isDisposed) return;
+              postToParent({
+                type: 'error',
+                message: 'No se pudo cargar o interpretar el código del sketch.',
+              });
+            };
+
+            activeScriptEl = script;
+            document.body.appendChild(script);
+          } catch (err) {
+            postToParent({ type: 'error', message: formatError(err) });
+          }
+        }
+
+        window.addEventListener('message', function (event) {
+          if (event.source !== window.parent) return;
+          if (hasValidParentOrigin && event.origin !== rawParentOrigin) return;
+
+          const data = event.data;
+          if (!data || typeof data !== 'object') return;
+          if (data.channel !== CHANNEL || data.token !== token) return;
+
+          switch (data.type) {
+            case 'run':
+              if (typeof data.code === 'string') {
+                runCode(data.code);
+              }
+              break;
+            case 'pause':
+              trackedInstances.forEach(function (inst) {
+                if (typeof inst.noLoop === 'function') inst.noLoop();
+              });
+              postToParent({ type: 'paused', paused: true });
+              break;
+            case 'resume':
+              trackedInstances.forEach(function (inst) {
+                if (typeof inst.loop === 'function') inst.loop();
+              });
+              postToParent({ type: 'paused', paused: false });
+              break;
+            case 'capture': {
+              const canvas = document.querySelector('#sketch-root canvas') || document.querySelector('canvas');
+              if (!canvas) {
+                postToParent({
+                  type: 'capture-result',
+                  ok: false,
+                  error: 'Aún no hay un canvas renderizado para capturar.',
+                });
+                return;
+              }
+              try {
+                const dataUrl = canvas.toDataURL('image/png');
+                postToParent({ type: 'capture-result', ok: true, dataUrl: dataUrl });
+              } catch (err) {
+                postToParent({
+                  type: 'capture-result',
+                  ok: false,
+                  error:
+                    'No fue posible exportar la imagen del canvas (' +
+                    formatError(err) +
+                    ').',
+                });
+              }
+              break;
+            }
+            case 'dispose':
+              isDisposed = true;
+              cleanupSketch();
+              break;
+          }
+        });
+
+        postToParent({ type: 'ready' });
+      })();
+    </script>
+  </body>
+</html>
+
