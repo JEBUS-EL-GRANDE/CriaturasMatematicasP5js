@@ -14,6 +14,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  getDocsFromServer,
   getFirestore,
   onSnapshot,
   query,
@@ -196,6 +197,12 @@ export function subscribeAllFigures(
     },
     (err) => onError(err),
   );
+}
+
+export async function refreshAllFiguresFromServer(): Promise<Figure[]> {
+  const { db } = getFirebaseClients();
+  const snapshot = await getDocsFromServer(collection(db, 'figures'));
+  return sortFigures(snapshot.docs.map((d) => mapFigure(d.id, d.data())));
 }
 
 export function observeAuthState(callback: (user: User | null) => void): Unsubscribe {
@@ -399,4 +406,3 @@ export async function seedInitialContent(): Promise<{
 
   return { categoriesAdded, figuresAdded };
 }
-

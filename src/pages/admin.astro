@@ -240,6 +240,9 @@ const homeHref = withBase('', baseUrl);
               <h2 id="figures-list-heading" style="margin: 0; font-size: 1.15rem;">
                 Figuras (<span id="figures-count">0</span>)
               </h2>
+              <button id="refresh-figures-btn" type="button" class="btn btn-secondary btn-sm">
+                Actualizar lista
+              </button>
             </div>
             <div id="admin-figures-list" class="entity-list"></div>
           </section>
@@ -558,6 +561,7 @@ const homeHref = withBase('', baseUrl);
       isFirebaseConfigured,
       observeAuthState,
       removeFigure,
+      refreshAllFiguresFromServer,
       reorderCategories,
       saveFigure,
       seedInitialContent,
@@ -624,6 +628,7 @@ const homeHref = withBase('', baseUrl);
     // Lists & categories
     const figuresCountEl = document.getElementById('figures-count') as HTMLElement;
     const figuresListEl = document.getElementById('admin-figures-list') as HTMLElement;
+    const refreshFiguresBtn = document.getElementById('refresh-figures-btn') as HTMLButtonElement;
     const categoryCreateForm = document.getElementById('category-create-form') as HTMLFormElement;
     const newCategoryNameInput = document.getElementById('new-category-name') as HTMLInputElement;
     const categoriesListEl = document.getElementById('admin-categories-list') as HTMLElement;
@@ -1031,6 +1036,27 @@ const homeHref = withBase('', baseUrl);
     });
 
     figurePreviewBtn.addEventListener('click', startAdminPreview);
+    refreshFiguresBtn.addEventListener('click', async () => {
+      refreshFiguresBtn.disabled = true;
+      const originalLabel = refreshFiguresBtn.textContent;
+      refreshFiguresBtn.textContent = 'Actualizando...';
+      try {
+        figures = await refreshAllFiguresFromServer();
+        renderFiguresList();
+        showToast('Lista de figuras actualizada desde Firebase.', 'success');
+      } catch (err) {
+        showFeedback(
+          err instanceof Error
+            ? `No se pudieron actualizar las figuras: ${err.message}`
+            : 'No se pudieron actualizar las figuras desde Firebase.',
+          'error',
+        );
+      } finally {
+        refreshFiguresBtn.disabled = false;
+        refreshFiguresBtn.textContent = originalLabel;
+      }
+    });
+
     previewToggleBtn.addEventListener('click', () => adminSandbox?.togglePause());
     previewRestartBtn.addEventListener('click', () => {
       previewErrorEl.hidden = true;
@@ -1260,4 +1286,3 @@ const homeHref = withBase('', baseUrl);
     }
   </script>
 </BaseLayout>
-
