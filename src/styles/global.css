@@ -487,6 +487,10 @@ textarea {
   gap: 0.8rem;
 }
 
+.status-banner[hidden] {
+  display: none;
+}
+
 .status-banner.is-warning {
   background: var(--warning-soft);
   border-color: rgba(251, 191, 36, 0.35);
@@ -703,4 +707,3 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
-
